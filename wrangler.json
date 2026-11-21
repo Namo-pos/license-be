@@ -20,6 +20,10 @@
     }
   },
   "vars": {
+    "BASE_DOMAIN": "namo-tunnel.site",
+    "CF_SANDBOX": "false",
+    "CLOUDFLARE_ACCOUNT_ID": "4f5bacd660c9136bfe646f57a836c5d9",
+    "CLOUDFLARE_ZONE_ID": "8fd32a97e9b9edfb249641616b3d49f5",
     "REQUIRE_LICENSE_KEYS": "true"
   },
   "build": {
