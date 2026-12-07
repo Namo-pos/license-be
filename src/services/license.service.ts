@@ -532,6 +532,9 @@ export class LicenseService {
       throw err;
     }
 
+    // Validate signing configuration before changing the registered device.
+    const { lease, signature } = this.buildAndSignLease(user, license, json, deviceId, deviceName);
+
     // Node-locking: Update device binding
     await D1Database.updateLicense(license.LICENSE_CODE, {
       activatedAt: new Date().toISOString(),
@@ -541,7 +544,7 @@ export class LicenseService {
     json.activatedMachineId = deviceId;
     json.activatedAt = new Date().toISOString();
 
-    const { lease, signature } = this.buildAndSignLease(user, license, json, deviceId, deviceName);
+
 
     return {
       valid: true,

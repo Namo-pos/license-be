@@ -1,3 +1,4 @@
+import { LicenseKeyConfigurationError } from '../utils/license-key-validation.js';
 import { Request, Response } from 'express';
 import { LicenseService } from '../services/license.service.js';
 import { CloudflareService } from '../services/cloudflare.service.js';
@@ -249,6 +250,10 @@ export const LicenseController = {
         data: result,
       });
     } catch (err: any) {
+      if (err instanceof LicenseKeyConfigurationError) {
+        res.status(503).json({ success: false, code: err.code, error: err.message });
+        return;
+      }
       res.status(401).json({
         success: false,
         code: err.code || 'ACTIVATION_FAILED',
@@ -275,6 +280,10 @@ export const LicenseController = {
         data: result,
       });
     } catch (err: any) {
+      if (err instanceof LicenseKeyConfigurationError) {
+        res.status(503).json({ success: false, code: err.code, error: err.message });
+        return;
+      }
       const statusCode = err.code === 'DEVICE_MISMATCH' ? 403 : err.code === 'SUBSCRIPTION_EXPIRED' ? 402 : 400;
       res.status(statusCode).json({
         success: false,
@@ -345,6 +354,10 @@ export const LicenseController = {
         publicKey,
       });
     } catch (err: any) {
+      if (err instanceof LicenseKeyConfigurationError) {
+        res.status(503).json({ success: false, code: err.code, error: err.message });
+        return;
+      }
       res.status(500).json({
         success: false,
         error: err.message || 'Failed to get public key',

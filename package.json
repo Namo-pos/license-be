@@ -1,37 +1,38 @@
 {
-  "name": "pos-license",
-  "version": "1.0.0",
-  "description": "Automated Cloudflare Tunnel & License Provisioning Service for NAMO POS",
-  "main": "dist/index.js",
-  "type": "module",
-  "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "prisma generate && tsc",
-    "start": "node dist/index.js",
-    "test:license": "tsx test-license.ts",
-    "db:migrate:local": "wrangler d1 migrations apply namo-license-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply namo-license-db --remote",
-    "db:migrations:local": "wrangler d1 migrations list namo-license-db --local",
-    "db:migrations:remote": "wrangler d1 migrations list namo-license-db --remote",
-    "deploy:check": "wrangler deploy --dry-run",
-    "cf:types": "wrangler types src/worker-configuration.d.ts",
-    "build:worker": "node scripts/build-worker.mjs"
-  },
-  "dependencies": {
-    "@prisma/adapter-d1": "^6.19.3",
-    "@prisma/client": "^6.4.1",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2"
-  },
-  "devDependencies": {
-    "@types/cors": "^2.8.17",
-    "@types/express": "^5.0.0",
-    "@types/node": "^22.13.1",
-    "prisma": "^6.4.1",
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.3",
-    "wrangler": "^4.140.0",
-    "esbuild": "0.28.2"
-  }
+    "name":  "pos-license",
+    "version":  "1.0.0",
+    "description":  "Automated Cloudflare Tunnel \u0026 License Provisioning Service for NAMO POS",
+    "main":  "dist/index.js",
+    "type":  "module",
+    "scripts":  {
+                    "dev":  "tsx watch src/index.ts",
+                    "build":  "prisma generate \u0026\u0026 tsc",
+                    "start":  "node dist/index.js",
+                    "test:license":  "tsx test-license.ts",
+                    "db:migrate:local":  "wrangler d1 migrations apply namo-license-db --local",
+                    "db:migrate:remote":  "wrangler d1 migrations apply namo-license-db --remote",
+                    "db:migrations:local":  "wrangler d1 migrations list namo-license-db --local",
+                    "db:migrations:remote":  "wrangler d1 migrations list namo-license-db --remote",
+                    "deploy:check":  "wrangler deploy --dry-run",
+                    "cf:types":  "wrangler types src/worker-configuration.d.ts",
+                    "build:worker":  "node scripts/build-worker.mjs",
+                    "keys:generate":  "node scripts/generate-license-keys.mjs"
+                },
+    "dependencies":  {
+                         "@prisma/adapter-d1":  "^6.19.3",
+                         "@prisma/client":  "^6.4.1",
+                         "cors":  "^2.8.5",
+                         "dotenv":  "^16.4.7",
+                         "express":  "^4.21.2"
+                     },
+    "devDependencies":  {
+                            "@types/cors":  "^2.8.17",
+                            "@types/express":  "^5.0.0",
+                            "@types/node":  "^22.13.1",
+                            "prisma":  "^6.4.1",
+                            "tsx":  "^4.19.2",
+                            "typescript":  "^5.7.3",
+                            "wrangler":  "^4.140.0",
+                            "esbuild":  "0.28.2"
+                        }
 }

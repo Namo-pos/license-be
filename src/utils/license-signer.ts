@@ -1,3 +1,4 @@
+import { LicenseKeyConfigurationError, validateLicenseKeyPair } from './license-key-validation.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -38,13 +39,14 @@ export class LicenseSigner {
 
     // 1. Check environment variables
     if (process.env.LICENSE_PRIVATE_KEY && process.env.LICENSE_PUBLIC_KEY) {
-      this.privateKeyPem = process.env.LICENSE_PRIVATE_KEY.replace(/\\n/g, '\n');
-      this.publicKeyPem = process.env.LICENSE_PUBLIC_KEY.replace(/\\n/g, '\n');
+      const keys = validateLicenseKeyPair(process.env.LICENSE_PRIVATE_KEY, process.env.LICENSE_PUBLIC_KEY);
+      this.privateKeyPem = keys.privateKey;
+      this.publicKeyPem = keys.publicKey;
       return;
     }
 
     if (process.env.REQUIRE_LICENSE_KEYS === 'true') {
-      throw new Error('LICENSE_PRIVATE_KEY and LICENSE_PUBLIC_KEY must be configured as Worker secrets');
+      throw new LicenseKeyConfigurationError();
     }
 
     // 2. Check local key storage file
@@ -54,12 +56,13 @@ export class LicenseSigner {
         const raw = fs.readFileSync(keyFilePath, 'utf-8');
         const parsed = JSON.parse(raw);
         if (parsed.privateKey && parsed.publicKey) {
-          this.privateKeyPem = parsed.privateKey;
-          this.publicKeyPem = parsed.publicKey;
+          const keys = validateLicenseKeyPair(parsed.privateKey, parsed.publicKey);
+          this.privateKeyPem = keys.privateKey;
+          this.publicKeyPem = keys.publicKey;
           return;
         }
       } catch (e) {
-        console.warn('[LicenseSigner] Could not read existing key file, generating new pair...', e);
+        throw new LicenseKeyConfigurationError();
       }
     }
 

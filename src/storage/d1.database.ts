@@ -166,11 +166,16 @@ export const D1Database = {
 
     if (isPrismaConfigured()) {
       const prisma = getPrisma();
-      const found = await prisma.user.findFirst({
-        where: {
-          Username: normalized,
-        },
-      });
+      // Registration preserves casing; SQLite equality is case-sensitive.
+      // Match the existing case-insensitive account lookup contract without
+      // rewriting stored usernames. Reject ambiguous legacy accounts.
+      const matches = await prisma.$queryRaw<{ USER_ID: string }[]>`
+        SELECT USER_ID FROM "USER" WHERE lower(USERNAME) = ${normalized} LIMIT 2
+      `;
+      if (matches.length > 1) throw new Error('Ambiguous username in license registry');
+      const found = matches.length === 1
+        ? await prisma.user.findUnique({ where: { UserId: matches[0].USER_ID } })
+        : null;
 
       if (!found) return null;
       return {
