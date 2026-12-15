@@ -20,6 +20,8 @@
     }
   },
   "vars": {
+    "UPDATE_GITHUB_REPOSITORY": "Namo-pos/product-fe",
+    "UPDATE_GITHUB_REF": "main",
     "BASE_DOMAIN": "namo-tunnel.site",
     "CF_SANDBOX": "false",
     "CLOUDFLARE_ACCOUNT_ID": "4f5bacd660c9136bfe646f57a836c5d9",
