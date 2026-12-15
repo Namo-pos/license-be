@@ -70,7 +70,9 @@ async function loadManifest(settings: UpdateSettings, fetcher: Fetcher): Promise
   const url = new URL(`https://api.github.com/repos/${settings.repository}/contents/updates/latest.json`);
   url.searchParams.set('ref', settings.ref);
   const raw = await boundedJson(await fetcher(url, {
-    headers: githubHeaders(settings, 'application/vnd.github.raw+json'), redirect: 'error', signal: AbortSignal.timeout(10000),
+    // Manual mode works with the pinned Worker compatibility date. boundedJson
+    // rejects redirects without forwarding credentials to another destination.
+    headers: githubHeaders(settings, 'application/vnd.github.raw+json'), redirect: 'manual', signal: AbortSignal.timeout(10000),
   }));
   if (!record(raw) || typeof raw.version !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(raw.version) || !record(raw.platforms)) {
     throw new UpdateError(502, 'Invalid update manifest');
@@ -91,7 +93,7 @@ async function loadManifest(settings: UpdateSettings, fetcher: Fetcher): Promise
 
 async function download(asset: AssetReference, settings: UpdateSettings, fetcher: Fetcher): Promise<Response> {
   const release = await boundedJson(await fetcher(`https://api.github.com/repos/${settings.repository}/releases/tags/${encodeURIComponent(asset.tag)}`, {
-    headers: githubHeaders(settings), redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: githubHeaders(settings), redirect: 'manual', signal: AbortSignal.timeout(10000),
   }));
   if (!record(release) || release.draft !== false || release.prerelease !== false || !Array.isArray(release.assets)) throw new UpdateError(502, 'Update release unavailable');
   const entry: unknown = release.assets.find((item: unknown) => record(item) && item.name === asset.name && item.state === 'uploaded');
@@ -108,7 +110,7 @@ async function download(asset: AssetReference, settings: UpdateSettings, fetcher
       throw new UpdateError(502, 'Invalid update redirect');
     }
     // Never forward GitHub credentials to a redirected host or expose signed URLs.
-    upstream = await fetcher(url, { redirect: 'error' });
+    upstream = await fetcher(url, { redirect: 'manual' });
   }
   if (upstream.status !== 200 || !upstream.body) { await upstream.body?.cancel(); throw new UpdateError(502, 'Update download unavailable'); }
   const headers = new Headers({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });

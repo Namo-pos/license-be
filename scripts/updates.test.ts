@@ -16,6 +16,7 @@ test('rewrites only download URLs, preserving version and signature without expo
   const fetcher: typeof fetch = async (input, init) => {
     assert.match(String(input), /api.github.com\/repos\/Namo-pos\/product-fe\/contents\/updates\/latest.json\?ref=main$/);
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer private-test-token');
+    assert.equal(init?.redirect, 'manual');
     return Response.json(manifest);
   };
   const response = await handleUpdateRequest(request('/updates/latest.json'), settings, fetcher);
@@ -31,6 +32,7 @@ test('streams the published installer and strips auth on the GitHub CDN redirect
   const calls: string[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input); calls.push(url);
+    assert.equal(init?.redirect, 'manual');
     if (url.includes('/contents/')) return Response.json(manifest);
     if (url.includes('/releases/tags/')) return Response.json({ draft: false, prerelease: false, assets: [{ id: 123, name, state: 'uploaded' }] });
     if (url.endsWith('/releases/assets/123')) {
@@ -110,4 +112,18 @@ test('distinguishes GitHub HTTP, JSON and network failures using fixed safe code
 test('accepts UTF-8 BOM in a source manifest', async () => {
   const response = await handleUpdateRequest(request('/updates/latest.json'), settings, async () => new Response('\uFEFF' + JSON.stringify(manifest)));
   assert.equal(response.status, 200);
+});
+
+test('rejects a manifest redirect without following it or exposing its destination', async () => {
+  let calls = 0;
+  const response = await handleUpdateRequest(request('/updates/latest.json'), settings, async (_input, init) => {
+    calls++;
+    assert.equal(init?.redirect, 'manual');
+    return new Response(null, { status: 302, headers: { Location: 'https://private.example/secret' } });
+  });
+  assert.equal(calls, 1);
+  assert.equal(response.status, 502);
+  const body = await response.text();
+  assert.equal(JSON.parse(body).code, 'UPDATE_GITHUB_HTTP_302');
+  assert.equal(body.includes('private.example'), false);
 });
