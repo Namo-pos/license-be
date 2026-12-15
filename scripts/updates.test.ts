@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleUpdateRequest } from '../src/updates.js';
+import { UpdateAuthorizationUnavailableError } from '../src/update-authorization.js';
 
 const settings = { token: 'private-test-token', repository: 'Namo-pos/product-fe', ref: 'main', authorize: async (_request: Request) => {} };
 const name = 'NAMO-POS-0.1.1-windows-x64-setup.exe';
@@ -78,4 +79,35 @@ test('rejects redirects to untrusted hosts without following them', async () => 
   };
   assert.equal((await handleUpdateRequest(request(`/updates/download/v0.1.1/${name}`), settings, fetcher)).status, 502);
   assert.equal(calls, 3);
+});
+
+test('reports license database failures without accessing GitHub or leaking database errors', async () => {
+  const response = await handleUpdateRequest(request('/updates/latest.json'), {
+    ...settings, authorize: async () => { throw new UpdateAuthorizationUnavailableError('UPDATE_LICENSE_LOOKUP_FAILED', 'P2021'); },
+  }, async () => assert.fail('unexpected GitHub fetch'));
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { error: 'Update authorization service unavailable', code: 'UPDATE_LICENSE_LOOKUP_FAILED', stage: 'authorization', databaseCode: 'P2021' });
+});
+
+test('distinguishes GitHub HTTP, JSON and network failures using fixed safe codes', async () => {
+  const cases: { fetcher: typeof fetch; code: string }[] = [
+    { fetcher: async () => new Response('private upstream body', { status: 404 }), code: 'UPDATE_GITHUB_HTTP_404' },
+    { fetcher: async () => new Response('invalid json with secret-sentinel'), code: 'UPDATE_GITHUB_JSON_INVALID' },
+    { fetcher: async () => { throw new TypeError('secret-sentinel'); }, code: 'UPDATE_UPSTREAM_NETWORK_OR_RUNTIME' },
+  ];
+  for (const scenario of cases) {
+    const response = await handleUpdateRequest(request('/updates/latest.json'), settings, scenario.fetcher);
+    assert.equal(response.status, 502);
+    const text = await response.text();
+    const body = JSON.parse(text);
+    assert.equal(body.code, scenario.code);
+    assert.equal(body.stage, 'github_manifest');
+    assert.equal(text.includes('secret-sentinel'), false);
+    assert.equal(text.includes('private upstream body'), false);
+  }
+});
+
+test('accepts UTF-8 BOM in a source manifest', async () => {
+  const response = await handleUpdateRequest(request('/updates/latest.json'), settings, async () => new Response('\uFEFF' + JSON.stringify(manifest)));
+  assert.equal(response.status, 200);
 });

@@ -12,6 +12,13 @@ export class UpdateAuthorizationError extends Error {
   constructor(readonly status: 401 | 403) { super('Update authorization required'); }
 }
 
+export class UpdateAuthorizationUnavailableError extends Error {
+  constructor(
+    readonly code: 'UPDATE_LICENSE_KEY_MISSING' | 'UPDATE_LICENSE_LOOKUP_FAILED' | 'UPDATE_LICENSE_RECORD_INVALID',
+    readonly databaseCode?: string,
+  ) { super('Update authorization service unavailable'); }
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -47,9 +54,16 @@ export async function authorizeUpdateRequest(request: Request, dependencies: Aut
     const subscriptionExpiry = Date.parse(String(lease.subscriptionValidUntil));
     if (!Number.isFinite(subscriptionExpiry) || subscriptionExpiry <= now) throw new UpdateAuthorizationError(403);
   }
-  const license = await dependencies.findLicense(String(lease.licenseCode));
+  let license: LicenseRow | null;
+  try { license = await dependencies.findLicense(String(lease.licenseCode)); }
+  catch (error: unknown) {
+    const databaseCode = record(error) && typeof error.code === 'string' && /^P\d{4}$/.test(error.code) ? error.code : undefined;
+    throw new UpdateAuthorizationUnavailableError('UPDATE_LICENSE_LOOKUP_FAILED', databaseCode);
+  }
   if (!license || !license.IS_ACTIVE || license.LICENSE_ID !== lease.subscriptionId) throw new UpdateAuthorizationError(403);
-  const details: unknown = typeof license.LICENSE_JSON === 'string' ? JSON.parse(license.LICENSE_JSON) : license.LICENSE_JSON;
+  let details: unknown;
+  try { details = typeof license.LICENSE_JSON === 'string' ? JSON.parse(license.LICENSE_JSON) : license.LICENSE_JSON; }
+  catch { throw new UpdateAuthorizationUnavailableError('UPDATE_LICENSE_RECORD_INVALID'); }
   if (!record(details) || details.status !== 'ACTIVE' || details.activatedMachineId !== lease.deviceId) throw new UpdateAuthorizationError(403);
   if (details.expiredDate !== null && details.expiredDate !== undefined) {
     const expiry = Date.parse(String(details.expiredDate));
@@ -60,6 +74,6 @@ export async function authorizeUpdateRequest(request: Request, dependencies: Aut
 export async function authorizeWorkerUpdate(request: Request): Promise<void> {
   // No fallback key generation: fail closed if server verification is unconfigured.
   const publicKey = process.env.LICENSE_PUBLIC_KEY;
-  if (!publicKey) throw new Error('Update authorization verification unavailable');
+  if (!publicKey) throw new UpdateAuthorizationUnavailableError('UPDATE_LICENSE_KEY_MISSING');
   await authorizeUpdateRequest(request, { publicKey, findLicense: code => D1Database.findLicenseByCode(code) });
 }

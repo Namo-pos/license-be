@@ -1,4 +1,4 @@
-import { UpdateAuthorizationError } from './update-authorization.js';
+import { UpdateAuthorizationError, UpdateAuthorizationUnavailableError } from './update-authorization.js';
 
 // Private distribution gateway. GitHub credentials never leave this Worker.
 export interface UpdateSettings {
@@ -14,7 +14,7 @@ interface Platform extends AssetReference { signature: string }
 interface Manifest { version: string; notes?: string; pub_date?: string; platforms: Record<string, Platform> }
 
 class UpdateError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code = 'UPDATE_GATEWAY_ERROR') { super(message); }
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -23,7 +23,8 @@ function record(value: unknown): value is Record<string, unknown> {
 
 function assetReference(value: unknown, repository: string): AssetReference {
   if (typeof value !== 'string') throw new UpdateError(502, 'Invalid update asset');
-  const url = new URL(value);
+  let url: URL;
+  try { url = new URL(value); } catch { throw new UpdateError(502, 'Invalid update asset', 'UPDATE_ASSET_URL_INVALID'); }
   const prefix = `/${repository}/releases/download/`;
   if (url.origin !== 'https://github.com' || url.username || url.password || url.search || url.hash || !url.pathname.startsWith(prefix)) {
     throw new UpdateError(502, 'Invalid update asset');
@@ -36,7 +37,10 @@ function assetReference(value: unknown, repository: string): AssetReference {
 }
 
 async function boundedJson(response: Response): Promise<unknown> {
-  if (!response.ok || !response.body) throw new UpdateError(502, 'Update source unavailable');
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw new UpdateError(502, 'Update source unavailable', `UPDATE_GITHUB_HTTP_${response.status}`);
+  }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -52,7 +56,8 @@ async function boundedJson(response: Response): Promise<unknown> {
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  return JSON.parse(new TextDecoder().decode(bytes));
+  try { return JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, '')); }
+  catch { throw new UpdateError(502, 'Invalid update manifest', 'UPDATE_GITHUB_JSON_INVALID'); }
 }
 
 function githubHeaders(settings: UpdateSettings, accept = 'application/vnd.github+json'): Headers {
@@ -113,11 +118,13 @@ async function download(asset: AssetReference, settings: UpdateSettings, fetcher
 }
 
 export async function handleUpdateRequest(request: Request, settings: UpdateSettings, fetcher: Fetcher = fetch): Promise<Response> {
+  let stage = 'authorization';
   try {
     if (request.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET' } });
     const url = new URL(request.url);
     if (url.pathname !== '/updates/latest.json' && !url.pathname.startsWith('/updates/download/')) return new Response(null, { status: 404 });
     await settings.authorize(request);
+    stage = 'github_manifest';
     const manifest = await loadManifest(settings, fetcher);
     if (url.pathname === '/updates/latest.json') {
       const platforms = Object.fromEntries(Object.entries(manifest.platforms).map(([target, asset]) => [target, {
@@ -128,10 +135,16 @@ export async function handleUpdateRequest(request: Request, settings: UpdateSett
     }
     const asset = Object.values(manifest.platforms).find(item => url.pathname === `/updates/download/${encodeURIComponent(item.tag)}/${encodeURIComponent(item.name)}`);
     if (!asset) return new Response(null, { status: 404 });
+    stage = 'github_download';
     return await download(asset, settings, fetcher);
   } catch (error: unknown) {
-    const status = error instanceof UpdateAuthorizationError ? error.status : error instanceof UpdateError ? error.status : 502;
-    console.warn(JSON.stringify({ event: 'update_gateway_failed', status }));
-    return Response.json({ error: error instanceof UpdateAuthorizationError ? 'Update authorization required' : error instanceof UpdateError ? error.message : 'Update service unavailable' }, { status, headers: { 'Cache-Control': 'no-store', ...(status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {}) } });
+    const status = error instanceof UpdateAuthorizationError ? error.status : error instanceof UpdateAuthorizationUnavailableError && error.code === 'UPDATE_LICENSE_KEY_MISSING' ? 503 : error instanceof UpdateError ? error.status : 502;
+    const code = error instanceof UpdateAuthorizationError ? 'UPDATE_AUTHORIZATION_DENIED' :
+      error instanceof UpdateAuthorizationUnavailableError || error instanceof UpdateError ? error.code :
+      error instanceof Error && /timeout|abort/i.test(error.name) ? 'UPDATE_UPSTREAM_TIMEOUT' :
+      error instanceof TypeError ? 'UPDATE_UPSTREAM_NETWORK_OR_RUNTIME' : 'UPDATE_INTERNAL_ERROR';
+    const databaseCode = error instanceof UpdateAuthorizationUnavailableError ? error.databaseCode : undefined;
+    console.warn(JSON.stringify({ event: 'update_gateway_failed', status, stage, code, databaseCode }));
+    return Response.json({ error: error instanceof UpdateAuthorizationError ? 'Update authorization required' : error instanceof UpdateAuthorizationUnavailableError ? error.message : error instanceof UpdateError ? error.message : 'Update service unavailable', code, stage, ...(databaseCode ? { databaseCode } : {}) }, { status, headers: { 'Cache-Control': 'no-store', ...(status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {}) } });
   }
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { authorizeUpdateRequest, UpdateAuthorizationError } from '../src/update-authorization.js';
+import { authorizeUpdateRequest, UpdateAuthorizationError, UpdateAuthorizationUnavailableError } from '../src/update-authorization.js';
 import { handleUpdateRequest } from '../src/updates.js';
 import type { LicenseRow } from '../src/storage/d1.database.js';
 
@@ -63,4 +63,12 @@ test('gateway checks authorization before GitHub calls on both routes; URLs alon
   }
   const revoked = { ...settings, authorize: (req: Request) => authorizeUpdateRequest(req, deps({ ...row, IS_ACTIVE: false })) };
   assert.equal((await handleUpdateRequest(request(token()), revoked, async () => assert.fail('GitHub called for revoked license'))).status, 403);
+});
+
+test('database and corrupt record failures are distinguishable and do not disclose secrets', async () => {
+  const dependencies = { ...deps(), findLicense: async () => { throw Object.assign(new Error('secret-sentinel'), { code: 'P2021' }); } };
+  await assert.rejects(authorizeUpdateRequest(request(token()), dependencies), error =>
+    error instanceof UpdateAuthorizationUnavailableError && error.code === 'UPDATE_LICENSE_LOOKUP_FAILED' && error.databaseCode === 'P2021' && !error.message.includes('secret-sentinel'));
+  await assert.rejects(authorizeUpdateRequest(request(token()), deps({ ...row, LICENSE_JSON: 'invalid secret-sentinel' })), error =>
+    error instanceof UpdateAuthorizationUnavailableError && error.code === 'UPDATE_LICENSE_RECORD_INVALID' && !error.message.includes('secret-sentinel'));
 });
