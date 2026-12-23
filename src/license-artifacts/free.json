@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "artifactVersion": "2026-12-22.1",
+  "plan": "FREE",
+  "menus": [
+    "CATALOG",
+    "SELLING",
+    "PURCHASING",
+    "SETTINGS"
+  ],
+  "capabilities": {
+    "variants": false,
+    "credit": false,
+    "partyMasters": false,
+    "supplierPrices": false,
+    "inventory": false,
+    "stockTransfer": false,
+    "dynamicReporting": false,
+    "standardReports": false,
+    "returns": false,
+    "returnApproval": false,
+    "transactionApproval": false,
+    "advancedRoles": false,
+    "remoteAccess": false,
+    "ai": false,
+    "salesOrders": false,
+    "partialPurchaseOrders": false
+  },
+  "limits": {
+    "users": 1
+  },
+  "roadmap": []
+}

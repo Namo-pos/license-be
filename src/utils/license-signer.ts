@@ -11,7 +11,7 @@ export interface LicenseLeasePayload {
   accountId: string;
   subscriptionId: string;
   licenseCode: string;
-  plan: 'FREE' | 'PRO' | 'ENTERPRISE' | string;
+  plan: 'FREE' | 'ENTRY' | 'PRO' | 'ENTERPRISE' | string;
   clientName: string;
   maxUsers: number;
   subscriptionValidUntil: string | null;

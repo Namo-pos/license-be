@@ -8,7 +8,7 @@ export interface LicenseRecord {
   email: string;
   subdomain: string;
   fullDomain: string;
-  plan: 'PRO' | 'STANDARD' | 'ENTERPRISE';
+  plan: 'FREE' | 'ENTRY' | 'PRO' | 'ENTERPRISE';
   tunnelId: string;
   tunnelToken: string;
   dnsRecordId?: string;

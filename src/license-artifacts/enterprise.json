@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "artifactVersion": "2026-12-22.1",
+  "plan": "ENTERPRISE",
+  "menus": [
+    "DASHBOARD",
+    "CATALOG",
+    "SELLING",
+    "PURCHASING",
+    "PAYMENT",
+    "DEBT",
+    "INVENTORY",
+    "RETURN",
+    "DOCUMENT",
+    "HISTORY",
+    "ADMINISTRATOR",
+    "SETTINGS",
+    "SERVER",
+    "CUSTOMER",
+    "SUPPLIER",
+    "STOCK_HISTORY",
+    "APPROVAL"
+  ],
+  "capabilities": {
+    "variants": true,
+    "credit": true,
+    "partyMasters": true,
+    "supplierPrices": true,
+    "inventory": true,
+    "stockTransfer": true,
+    "dynamicReporting": true,
+    "standardReports": true,
+    "returns": true,
+    "returnApproval": true,
+    "transactionApproval": true,
+    "advancedRoles": true,
+    "remoteAccess": true,
+    "ai": false,
+    "salesOrders": false,
+    "partialPurchaseOrders": false
+  },
+  "limits": {
+    "users": null
+  },
+  "roadmap": [
+    "ai",
+    "salesOrders",
+    "partialPurchaseOrders"
+  ]
+}

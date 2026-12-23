@@ -1,8 +1,9 @@
+import { planArtifacts, planUserLimit } from '../plans.js';
 import { getPrisma, isPrismaConfigured } from './prisma.client.js';
 import crypto from 'crypto';
 
 export interface LicenseJsonData {
-  plan: 'FREE' | 'PRO' | 'ENTERPRISE';
+  plan: 'FREE' | 'ENTRY' | 'PRO' | 'ENTERPRISE';
   clientName?: string;
   email?: string;
   subdomain?: string;
@@ -550,8 +551,14 @@ export const D1Database = {
       },
     ];
 
+    defaults.push({ planCode: 'ENTRY', json: { plan: 'ENTRY', name: 'Entry', maxUsers: 3, includeAdmin: true, cloudflareIncluded: false, validityDays: 365, isInfinite: false, description: 'Entry: 3 users, cash and credit, standard documents.', features: { remoteAccess: false, mobileApp: false, maxUsers: 3 } } });
     for (const item of defaults) {
-      await this.upsertPlanBenefit(item.planCode, item.json);
+      item.json.maxUsers = planUserLimit(item.planCode);
+      if (item.planCode === 'FREE') { item.json.description = 'Free: 1 user, cash only, SKU without variants.'; if ('maxStaff' in item.json) item.json.maxStaff = 0; }
+      if (item.planCode === 'PRO') item.json.description = 'Pro: 10 users, remote access and advanced features.';
+      if ('maxUsers' in item.json.features) item.json.features.maxUsers = planUserLimit(item.planCode);
+      const artifact = planArtifacts[item.planCode as keyof typeof planArtifacts];
+      await this.upsertPlanBenefit(item.planCode, { ...item.json, artifactVersion: artifact.artifactVersion, artifactKey: `menus/${artifact.artifactVersion}/${item.planCode.toLowerCase()}.json`, capabilities: artifact.capabilities, limits: artifact.limits });
     }
   },
 };

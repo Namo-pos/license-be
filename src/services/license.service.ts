@@ -1,3 +1,4 @@
+import { planArtifact, planUserLimit } from '../plans.js';
 import crypto from 'crypto';
 import { D1Database, LicenseJsonData } from '../storage/d1.database.js';
 import { CloudflareService } from './cloudflare.service.js';
@@ -16,13 +17,13 @@ export interface RegisterClientInput {
   clientName?: string;
   email?: string;
   subdomain?: string;
-  plan?: 'FREE' | 'PRO' | 'ENTERPRISE';
+  plan?: 'FREE' | 'ENTRY' | 'PRO' | 'ENTERPRISE';
 }
 
 export interface RegisterClientResult {
   licenseId: string;
   licenseCode: string;
-  plan: 'FREE' | 'PRO' | 'ENTERPRISE';
+  plan: 'FREE' | 'ENTRY' | 'PRO' | 'ENTERPRISE';
   user: {
     userId: string;
     username: string;
@@ -121,7 +122,7 @@ export class LicenseService {
    */
   static async registerClient(data: RegisterClientInput): Promise<RegisterClientResult> {
     const { username, password, clientName = '', email = '' } = data;
-    const plan = (data.plan || 'FREE').toUpperCase() as 'FREE' | 'PRO' | 'ENTERPRISE';
+    const plan = (data.plan || 'FREE').toUpperCase() as 'FREE' | 'ENTRY' | 'PRO' | 'ENTERPRISE';
 
     if (!username || !username.trim()) {
       throw new Error('Username is required');
@@ -136,7 +137,7 @@ export class LicenseService {
       throw new Error(`Username "${username}" is already registered. Please choose another username.`);
     }
 
-    let maxUsers = 5;
+    let maxUsers = planUserLimit(plan);
     let cloudflareIncluded = false;
     let startDate: string | null = null;
     let expiredDate: string | null = null;
@@ -148,15 +149,15 @@ export class LicenseService {
 
     // Apply subscription rules
     if (plan === 'FREE') {
-      // FREE: max user 4 user including admin 5. Cloudflare not included. Start & expired infinite (forever).
-      maxUsers = masterJson?.maxUsers || 5;
+      // FREE: one user, cash-only local operations, perpetual subscription.
+      maxUsers = 1;
       cloudflareIncluded = false;
       startDate = null; // Infinite / forever
       expiredDate = null; // Infinite / forever
-    } else if (plan === 'PRO') {
-      // PRO: max user infinite (max user 100). Cloudflare included. Expired 1 year from start date.
-      maxUsers = masterJson?.maxUsers || 100;
-      cloudflareIncluded = masterJson?.cloudflareIncluded ?? true;
+    } else if (plan === 'ENTRY' || plan === 'PRO') {
+      // ENTRY/PRO retain the annual subscription lifecycle; remote access starts at PRO.
+      maxUsers = planUserLimit(plan);
+      cloudflareIncluded = plan === 'PRO';
       const now = new Date();
       startDate = now.toISOString();
       const oneYearLater = new Date(now);
@@ -165,16 +166,16 @@ export class LicenseService {
 
       // Subdomain dibentuk dari gabungan username + clientname
       // Jika kombinasi/subdomain sudah ada yang sama, ditambahkan random number di belakangnya
-      const subdomain = await this.generateUniqueSubdomain(username, clientName, data.subdomain);
+      const subdomain = cloudflareIncluded ? await this.generateUniqueSubdomain(username, clientName, data.subdomain) : '';
 
       // Provision Cloudflare Tunnel
-      cfResult = await CloudflareService.provisionClientTunnel(subdomain);
+      if (cloudflareIncluded) cfResult = await CloudflareService.provisionClientTunnel(subdomain);
     } else if (plan === 'ENTERPRISE') {
       const err: any = new Error('enterprise is not available right now');
       err.isWarning = true;
       throw err;
     } else {
-      throw new Error(`Unsupported plan: ${plan}. Allowed plans: FREE, PRO, ENTERPRISE.`);
+      throw new Error(`Unsupported plan: ${plan}. Allowed plans: FREE, ENTRY, PRO, ENTERPRISE.`);
     }
 
     // 3. Generate unique license code & master key
@@ -192,6 +193,7 @@ export class LicenseService {
       expiredDate,
       status: 'ACTIVE',
       features: {
+        artifactVersion: planArtifact(plan)?.artifactVersion,
         tunnel: cloudflareIncluded,
         maxUsers,
       },
@@ -318,7 +320,7 @@ export class LicenseService {
         licenseCode: license.LICENSE_CODE,
         plan: licenseJson.plan,
         clientName: licenseJson.clientName || '',
-        maxUsers: licenseJson.maxUsers,
+        maxUsers: planUserLimit(licenseJson.plan),
         cloudflare: licenseJson.cloudflareIncluded ? {
           subdomain: licenseJson.subdomain,
           fullDomain: licenseJson.fullDomain,
@@ -368,7 +370,7 @@ export class LicenseService {
       valid: true,
       plan: json.plan,
       clientName: json.clientName,
-      maxUsers: json.maxUsers,
+      maxUsers: planUserLimit(json.plan),
       cloudflareIncluded: json.cloudflareIncluded,
       remoteAccess: json.cloudflareIncluded ? {
         enabled: true,
@@ -455,7 +457,7 @@ export class LicenseService {
       licenseCode: license.LICENSE_CODE,
       plan: json.plan,
       clientName: json.clientName || 'NAMO POS Store',
-      maxUsers: json.maxUsers || 5,
+      maxUsers: planUserLimit(json.plan),
       subscriptionValidUntil: json.expiredDate || null,
       deviceId,
       deviceName: deviceName || 'Main POS Desktop',
