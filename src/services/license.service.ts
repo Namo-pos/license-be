@@ -11,6 +11,9 @@ export const LEASE_CONFIG = {
   GRACE_DAYS: 3,     // Grace period: 3 days past lease expiration
 };
 
+const planFromCode = (code: string, fallback: string): string =>
+  /^NOMA-(FREE|ENTRY|PRO|ENTERPRISE)-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$/.exec(code)?.[1] ?? fallback;
+
 export interface RegisterClientInput {
   username: string;
   password: string;
@@ -301,7 +304,7 @@ export class LicenseService {
       throw new Error(`License is not active (Status: ${licenseJson.status})`);
     }
 
-    if (licenseJson.expiredDate && new Date() > new Date(licenseJson.expiredDate)) {
+    if (planFromCode(license.LICENSE_CODE, licenseJson.plan) !== 'FREE' && licenseJson.expiredDate && new Date() > new Date(licenseJson.expiredDate)) {
       await D1Database.updateLicense(license.LICENSE_CODE, { status: 'EXPIRED' });
       throw new Error('License has expired. Please contact support to renew your subscription.');
     }
@@ -318,10 +321,10 @@ export class LicenseService {
       license: {
         licenseId: license.LICENSE_ID,
         licenseCode: license.LICENSE_CODE,
-        plan: licenseJson.plan,
+        plan: planFromCode(license.LICENSE_CODE, licenseJson.plan),
         clientName: licenseJson.clientName || '',
-        maxUsers: planUserLimit(licenseJson.plan),
-        cloudflare: licenseJson.cloudflareIncluded ? {
+        maxUsers: planUserLimit(planFromCode(license.LICENSE_CODE, licenseJson.plan)),
+        cloudflare: ['PRO', 'ENTERPRISE'].includes(planFromCode(license.LICENSE_CODE, licenseJson.plan)) && licenseJson.cloudflareIncluded ? {
           subdomain: licenseJson.subdomain,
           fullDomain: licenseJson.fullDomain,
           tunnelToken: licenseJson.tunnelToken,
@@ -443,6 +446,7 @@ export class LicenseService {
     deviceId: string,
     deviceName?: string
   ): { lease: LicenseLeasePayload; signature: string } {
+    const plan = planFromCode(license.LICENSE_CODE, json.plan);
     const now = new Date();
     const issuedAt = now.toISOString();
     const refreshAfter = new Date(now.getTime() + LEASE_CONFIG.REFRESH_HOURS * 3600 * 1000).toISOString();
@@ -455,10 +459,10 @@ export class LicenseService {
       accountId: account.USER_ID,
       subscriptionId: license.LICENSE_ID,
       licenseCode: license.LICENSE_CODE,
-      plan: json.plan,
+      plan,
       clientName: json.clientName || 'NAMO POS Store',
-      maxUsers: planUserLimit(json.plan),
-      subscriptionValidUntil: json.expiredDate || null,
+      maxUsers: planUserLimit(plan),
+      subscriptionValidUntil: plan === 'FREE' ? null : json.expiredDate || null,
       deviceId,
       deviceName: deviceName || 'Main POS Desktop',
       issuedAt,
@@ -527,7 +531,7 @@ export class LicenseService {
       throw new Error(`Subscription is not active (Status: ${json.status})`);
     }
 
-    if (json.expiredDate && new Date() > new Date(json.expiredDate)) {
+    if (!license.LICENSE_CODE.startsWith('NOMA-FREE-') && json.expiredDate && new Date() > new Date(json.expiredDate)) {
       await D1Database.updateLicense(license.LICENSE_CODE, { status: 'EXPIRED' });
       const err: any = new Error('Subscription has expired. Please renew your subscription.');
       err.code = 'SUBSCRIPTION_EXPIRED';
@@ -571,17 +575,31 @@ export class LicenseService {
   static async refreshLease(data: {
     licenseCode: string;
     deviceId: string;
+    subscriptionId?: string;
   }): Promise<{
     valid: boolean;
     lease: LicenseLeasePayload;
     signature: string;
   }> {
     const { licenseCode, deviceId } = data;
-    if (!licenseCode || !deviceId) {
+    if (typeof licenseCode !== 'string' || !licenseCode || typeof deviceId !== 'string' || !deviceId ||
+        (data.subscriptionId !== undefined && (typeof data.subscriptionId !== 'string' || !data.subscriptionId))) {
       throw new Error('License code and device ID are required');
     }
 
-    const record = await D1Database.findLicenseByCode(licenseCode);
+    const record = data.subscriptionId
+      ? await D1Database.findLicenseById(data.subscriptionId)
+      : await D1Database.findLicenseByCode(licenseCode);
+    if (record && data.subscriptionId) {
+      const format = /^NOMA-(FREE|ENTRY|PRO|ENTERPRISE)-([A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4})$/;
+      const previous = format.exec(licenseCode);
+      const current = format.exec(record.LICENSE_CODE);
+      if (record.LICENSE_CODE !== licenseCode && (!previous || !current || previous[2] !== current[2])) {
+        const error = new Error('License identity does not match') as Error & { code: string };
+        error.code = 'LICENSE_NOT_FOUND';
+        throw error;
+      }
+    }
     if (!record) {
       const err: any = new Error('License key not found');
       err.code = 'LICENSE_NOT_FOUND';
@@ -606,8 +624,8 @@ export class LicenseService {
     }
 
     // Check expiration
-    if (json.expiredDate && new Date() > new Date(json.expiredDate)) {
-      await D1Database.updateLicense(licenseCode, { status: 'EXPIRED' });
+    if (!record.LICENSE_CODE.startsWith('NOMA-FREE-') && json.expiredDate && new Date() > new Date(json.expiredDate)) {
+      await D1Database.updateLicense(record.LICENSE_CODE, { status: 'EXPIRED' });
       const err: any = new Error('Subscription has expired');
       err.code = 'SUBSCRIPTION_EXPIRED';
       err.expiredDate = json.expiredDate;

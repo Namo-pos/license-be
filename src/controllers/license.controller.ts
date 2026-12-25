@@ -269,10 +269,11 @@ export const LicenseController = {
    */
   async refreshLease(req: Request, res: Response): Promise<void> {
     try {
-      const { licenseCode, deviceId } = req.body;
+      const { licenseCode, deviceId, subscriptionId } = req.body;
       const result = await LicenseService.refreshLease({
         licenseCode,
         deviceId,
+        subscriptionId,
       });
       res.json({
         success: true,
